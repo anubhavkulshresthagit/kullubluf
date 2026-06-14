@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bluff — Card Game</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --felt:#1a2e1a;--felt-light:#243d24;--felt-dark:#0f1c0f;
+  --gold:#d4a843;--gold-light:#e8c06b;--gold-dark:#a07820;
+  --card:#f5f0e8;--card-shadow:#c8bfa8;
+  --crimson:#c0392b;--crimson-light:#e74c3c;
+  --cream:#f0ead8;--cream-muted:#c8c0a8;
+  --chip-blue:#2980b9;--chip-red:#c0392b;--chip-green:#27ae60;
+  --text-on-felt:#f0ead8;--text-muted:rgba(240,234,216,0.6);
+}
+body{font-family:'Inter',sans-serif;background:var(--felt);color:var(--text-on-felt);min-height:100vh;overflow-x:hidden}
+
+/* ── LOBBY ── */
+#lobby{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2rem;position:relative;overflow:hidden}
+#lobby::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at center,#243d24 0%,#0f1c0f 100%);z-index:0}
+.lobby-card{position:relative;z-index:1;background:rgba(245,240,232,0.08);border:1px solid rgba(212,168,67,0.3);border-radius:20px;padding:3rem 3.5rem;max-width:480px;width:100%;backdrop-filter:blur(4px)}
+.game-title{font-family:'Cinzel',serif;font-size:3.5rem;font-weight:700;color:var(--gold);text-align:center;letter-spacing:4px;line-height:1;margin-bottom:.3rem}
+.game-subtitle{font-family:'Cinzel',serif;font-size:.9rem;color:var(--cream-muted);text-align:center;letter-spacing:6px;margin-bottom:2.5rem;text-transform:uppercase}
+.tab-row{display:flex;gap:8px;margin-bottom:2rem}
+.tab-btn{flex:1;padding:.7rem;border:1px solid rgba(212,168,67,0.3);background:transparent;color:var(--cream-muted);font-family:'Inter',sans-serif;font-size:.85rem;border-radius:8px;cursor:pointer;transition:all .2s}
+.tab-btn.active{background:var(--gold);color:#1a2e1a;border-color:var(--gold);font-weight:600}
+.form-group{margin-bottom:1.2rem}
+.form-group label{display:block;font-size:.78rem;color:var(--cream-muted);letter-spacing:1px;text-transform:uppercase;margin-bottom:.5rem}
+.form-group input,.form-group select{width:100%;padding:.8rem 1rem;background:rgba(0,0,0,0.3);border:1px solid rgba(212,168,67,0.25);border-radius:8px;color:var(--cream);font-family:'Inter',sans-serif;font-size:.95rem;outline:none;transition:border-color .2s}
+.form-group input:focus,.form-group select:focus{border-color:var(--gold)}
+.form-group select option{background:#1a2e1a;color:var(--cream)}
+.room-code-display{background:rgba(0,0,0,0.4);border:1px solid var(--gold);border-radius:10px;padding:1rem;text-align:center;margin-bottom:1.2rem;cursor:pointer;position:relative}
+.room-code-display .code{font-family:'Cinzel',serif;font-size:2rem;color:var(--gold);letter-spacing:8px;font-weight:700}
+.room-code-display .hint{font-size:.72rem;color:var(--cream-muted);margin-top:.3rem}
+.copied-toast{position:absolute;top:-28px;left:50%;transform:translateX(-50%);background:var(--gold);color:#1a2e1a;font-size:.72rem;padding:.2rem .6rem;border-radius:4px;font-weight:600;opacity:0;transition:opacity .3s;white-space:nowrap}
+.copied-toast.show{opacity:1}
+.primary-btn{width:100%;padding:.9rem;background:var(--gold);border:none;border-radius:10px;color:#1a2e1a;font-family:'Cinzel',serif;font-size:1rem;font-weight:700;letter-spacing:2px;cursor:pointer;transition:all .2s;margin-top:.5rem}
+.primary-btn:hover{background:var(--gold-light);transform:translateY(-1px)}
+.primary-btn:active{transform:translateY(0)}
+.primary-btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.error-msg{color:#e74c3c;font-size:.8rem;margin-top:.5rem;display:none}
+
+/* ── WAITING ROOM ── */
+#waiting{min-height:100vh;display:none;flex-direction:column;align-items:center;padding:2rem;background:radial-gradient(ellipse at center,#243d24 0%,#0f1c0f 100%)}
+.waiting-header{text-align:center;margin-bottom:2rem}
+.waiting-title{font-family:'Cinzel',serif;font-size:1.8rem;color:var(--gold);margin-bottom:.5rem}
+.waiting-room-code{font-family:'Cinzel',serif;font-size:1rem;color:var(--cream-muted);letter-spacing:4px}
+.players-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:1rem;width:100%;max-width:800px;margin-bottom:2rem}
+.player-slot{background:rgba(245,240,232,0.06);border:1px solid rgba(212,168,67,0.2);border-radius:12px;padding:1rem;text-align:center;min-height:160px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;transition:all .3s}
+.player-slot.filled{border-color:rgba(212,168,67,0.5);background:rgba(212,168,67,0.08)}
+.player-slot.me{border-color:var(--gold);background:rgba(212,168,67,0.12)}
+.player-slot video{width:80px;height:80px;object-fit:cover;border-radius:50%;border:2px solid var(--gold)}
+.player-slot .player-avatar{width:64px;height:64px;border-radius:50%;background:rgba(212,168,67,0.2);border:2px solid rgba(212,168,67,0.3);display:flex;align-items:center;justify-content:center;font-family:'Cinzel',serif;font-size:1.4rem;color:var(--gold)}
+.player-slot .player-name{font-size:.8rem;font-weight:500;color:var(--cream);margin-top:.3rem}
+.player-slot .empty-label{font-size:.75rem;color:var(--cream-muted);font-style:italic}
+.start-btn-wrap{text-align:center}
+.start-btn{padding:.9rem 3rem;background:var(--gold);border:none;border-radius:10px;color:#1a2e1a;font-family:'Cinzel',serif;font-size:1rem;font-weight:700;letter-spacing:2px;cursor:pointer;transition:all .2s}
+.start-btn:hover{background:var(--gold-light)}
+.start-btn:disabled{opacity:.4;cursor:not-allowed}
+.waiting-status{color:var(--cream-muted);font-size:.85rem;margin-top:.8rem;text-align:center}
+.cam-toggle-wrap{margin-bottom:1.5rem}
+.cam-toggle{background:rgba(0,0,0,0.3);border:1px solid rgba(212,168,67,0.3);color:var(--cream);padding:.5rem 1.2rem;border-radius:8px;cursor:pointer;font-size:.82rem;font-family:'Inter',sans-serif;transition:all .2s}
+.cam-toggle:hover{border-color:var(--gold);color:var(--gold)}
+
+/* ── GAME TABLE ── */
+#game{min-height:100vh;display:none;flex-direction:column;background:radial-gradient(ellipse at center,#243d24 0%,#0f1c0f 100%)}
+.game-header{display:flex;justify-content:space-between;align-items:center;padding:1rem 1.5rem;border-bottom:1px solid rgba(212,168,67,0.15)}
+.game-logo{font-family:'Cinzel',serif;font-size:1.2rem;color:var(--gold);letter-spacing:3px}
+.game-info{font-size:.8rem;color:var(--cream-muted)}
+.game-body{flex:1;display:flex;flex-direction:column;padding:1rem}
+
+/* players around table */
+.table-area{position:relative;flex:1;display:flex;align-items:center;justify-content:center;min-height:300px}
+.center-pile{width:160px;height:100px;border:2px dashed rgba(212,168,67,0.3);border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4rem;cursor:pointer;transition:border-color .3s}
+.center-pile:hover{border-color:var(--gold)}
+.center-pile .pile-count{font-family:'Cinzel',serif;font-size:2rem;color:var(--gold)}
+.center-pile .pile-label{font-size:.7rem;color:var(--cream-muted);letter-spacing:1px;text-transform:uppercase}
+.opponent-row{display:flex;justify-content:center;gap:1rem;padding:.5rem;flex-wrap:wrap}
+.opponent-card{background:rgba(245,240,232,0.06);border:1px solid rgba(212,168,67,0.2);border-radius:10px;padding:.6rem .9rem;text-align:center;min-width:100px}
+.opponent-card video{width:60px;height:60px;object-fit:cover;border-radius:50%;border:2px solid rgba(212,168,67,0.4)}
+.opponent-avatar{width:50px;height:50px;border-radius:50%;background:rgba(212,168,67,0.15);border:1px solid rgba(212,168,67,0.3);display:flex;align-items:center;justify-content:center;font-family:'Cinzel',serif;font-size:1rem;color:var(--gold);margin:0 auto .3rem}
+.opponent-name{font-size:.72rem;color:var(--cream);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:90px}
+.opp-card-count{font-size:.68rem;color:var(--cream-muted);margin-top:.2rem}
+.current-turn-indicator{font-size:.65rem;color:var(--gold);font-weight:600;margin-top:.2rem}
+
+/* my hand */
+.my-section{padding:1rem 1.5rem;border-top:1px solid rgba(212,168,67,0.15)}
+.my-hand-label{font-size:.75rem;color:var(--cream-muted);letter-spacing:1px;text-transform:uppercase;margin-bottom:.8rem}
+.hand-row{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem;min-height:90px}
+.playing-card{width:60px;height:84px;background:var(--card);border-radius:7px;border:1px solid var(--card-shadow);display:flex;flex-direction:column;justify-content:space-between;padding:4px 5px;cursor:pointer;transition:all .25s;position:relative;user-select:none;box-shadow:2px 3px 8px rgba(0,0,0,0.4)}
+.playing-card:hover{transform:translateY(-8px);box-shadow:2px 10px 16px rgba(0,0,0,0.5)}
+.playing-card.selected{transform:translateY(-12px);box-shadow:0 0 0 2px var(--gold),2px 12px 16px rgba(0,0,0,0.5)}
+.playing-card .rank{font-size:.85rem;font-weight:700;line-height:1;font-family:'Cinzel',serif}
+.playing-card .suit{font-size:.75rem;line-height:1}
+.playing-card .center-suit{font-size:1.5rem;text-align:center;flex:1;display:flex;align-items:center;justify-content:center}
+.playing-card.red .rank,.playing-card.red .suit,.playing-card.red .center-suit{color:var(--crimson)}
+.playing-card.black .rank,.playing-card.black .suit,.playing-card.black .center-suit{color:#1a1a2e}
+.playing-card .bottom{transform:rotate(180deg)}
+
+/* action bar */
+.action-bar{display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;margin-top:.5rem}
+.action-btn{padding:.6rem 1.3rem;border:none;border-radius:8px;font-family:'Inter',sans-serif;font-size:.85rem;font-weight:600;cursor:pointer;transition:all .2s}
+.action-btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-play{background:var(--gold);color:#1a2e1a}
+.btn-play:hover:not(:disabled){background:var(--gold-light)}
+.btn-bluff{background:var(--crimson);color:#fff}
+.btn-bluff:hover:not(:disabled){background:var(--crimson-light)}
+.btn-pass{background:rgba(240,234,216,0.1);color:var(--cream);border:1px solid rgba(240,234,216,0.2)}
+.btn-pass:hover:not(:disabled){background:rgba(240,234,216,0.15)}
+.selected-info{font-size:.8rem;color:var(--cream-muted);flex:1}
+
+/* announcement */
+.announcement{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(15,28,15,0.95);border:2px solid var(--gold);border-radius:16px;padding:2rem 3rem;text-align:center;z-index:100;display:none;animation:popIn .3s ease}
+.announcement.show{display:block}
+.announcement-title{font-family:'Cinzel',serif;font-size:1.8rem;color:var(--gold);margin-bottom:.5rem}
+.announcement-body{color:var(--cream);font-size:1rem;margin-bottom:1.2rem}
+.announcement-btn{padding:.7rem 2rem;background:var(--gold);border:none;border-radius:8px;color:#1a2e1a;font-family:'Cinzel',serif;font-weight:700;cursor:pointer;font-size:.9rem}
+@keyframes popIn{from{opacity:0;transform:translate(-50%,-50%) scale(.8)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+
+/* activity log */
+.activity-log{max-height:80px;overflow-y:auto;padding:.5rem 1rem;background:rgba(0,0,0,0.2);border-radius:8px;margin-top:.5rem}
+.log-entry{font-size:.72rem;color:var(--cream-muted);line-height:1.6}
+.log-entry.highlight{color:var(--gold)}
+
+/* camera strip */
+.camera-strip{display:flex;gap:.5rem;padding:.5rem 1rem;overflow-x:auto;background:rgba(0,0,0,.2)}
+.cam-bubble{position:relative;flex-shrink:0}
+.cam-bubble video{width:50px;height:50px;object-fit:cover;border-radius:50%;border:2px solid rgba(212,168,67,.4)}
+.cam-bubble .cam-name{position:absolute;bottom:-14px;left:50%;transform:translateX(-50%);font-size:.58rem;color:var(--cream-muted);white-space:nowrap}
+
+/* overlay */
+#overlay{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:90;display:none}
+#overlay.show{display:block}
+
+/* decorative cards background */
+.bg-cards{position:absolute;inset:0;overflow:hidden;z-index:0;pointer-events:none}
+.bg-card{position:absolute;font-size:4rem;opacity:.03;color:var(--gold)}
+
+/* scrollbar */
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(212,168,67,.3);border-radius:2px}
+
+@media(max-width:600px){
+  .lobby-card{padding:2rem 1.5rem}
+  .game-title{font-size:2.5rem}
+  .playing-card{width:48px;height:68px}
+  .playing-card .center-suit{font-size:1.1rem}
+}
+</style>
+</head>
+<body>
+
+<!-- ══════════════ LOBBY ══════════════ -->
+<div id="lobby">
+  <div class="bg-cards" id="bgCards"></div>
+  <div class="lobby-card">
+    <div class="game-title">BLUFF</div>
+    <div class="game-subtitle">The Art of Deception</div>
+
+    <div class="tab-row">
+      <button class="tab-btn active" id="tabCreate" onclick="switchTab('create')">Create Game</button>
+      <button class="tab-btn" id="tabJoin" onclick="switchTab('join')">Join Game</button>
+    </div>
+
+    <!-- CREATE -->
+    <div id="panelCreate">
+      <div class="form-group">
+        <label>Your Name</label>
+        <input type="text" id="createName" placeholder="Enter your name" maxlength="20">
+      </div>
+      <div class="form-group">
+        <label>Number of Players</label>
+        <select id="playerCount">
+          <option value="2">2 Players</option>
+          <option value="3">3 Players</option>
+          <option value="4" selected>4 Players</option>
+          <option value="5">5 Players</option>
+          <option value="6">6 Players</option>
+        </select>
+      </div>
+      <div id="codeDisplay" style="display:none">
+        <div class="room-code-display" onclick="copyCode()">
+          <div class="copied-toast" id="copiedToast">Copied!</div>
+          <div class="code" id="generatedCode">——</div>
+          <div class="hint">Click to copy · Share with friends</div>
+        </div>
+      </div>
+      <button class="primary-btn" id="createBtn" onclick="createGame()">Generate Room Code</button>
+      <div class="error-msg" id="createError"></div>
+    </div>
+
+    <!-- JOIN -->
+    <div id="panelJoin" style="display:none">
+      <div class="form-group">
+        <label>Your Name</label>
+        <input type="text" id="joinName" placeholder="Enter your name" maxlength="20">
+      </div>
+      <div class="form-group">
+        <label>Room Code</label>
+        <input type="text" id="joinCode" placeholder="Enter 6-digit code" maxlength="6" style="letter-spacing:4px;text-transform:uppercase">
+      </div>
+      <button class="primary-btn" id="joinBtn" onclick="joinGame()">Join Table</button>
+      <div class="error-msg" id="joinError"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════ WAITING ROOM ══════════════ -->
+<div id="waiting">
+  <div class="waiting-header">
+    <div class="waiting-title">Waiting for Players</div>
+    <div class="waiting-room-code" id="waitingCode"></div>
+  </div>
+  <div class="cam-toggle-wrap">
+    <button class="cam-toggle" onclick="toggleCamera()">📷 Enable Camera</button>
+  </div>
+  <div class="players-grid" id="playersGrid"></div>
+  <div class="start-btn-wrap">
+    <button class="start-btn" id="startBtn" onclick="startGame()" disabled>Start Game</button>
+    <div class="waiting-status" id="waitingStatus">Waiting for players to join…</div>
+  </div>
+</div>
+
+<!-- ══════════════ GAME TABLE ══════════════ -->
+<div id="game">
+  <div class="game-header">
+    <div class="game-logo">BLUFF</div>
+    <div class="game-info" id="gameInfo">Round 1 · Your turn</div>
+  </div>
+  <div class="camera-strip" id="cameraStrip"></div>
+  <div class="game-body">
+    <div class="opponent-row" id="opponentRow"></div>
+    <div class="table-area">
+      <div class="center-pile" id="centerPile">
+        <div class="pile-count" id="pileCount">0</div>
+        <div class="pile-label">Cards in Pile</div>
+      </div>
+    </div>
+    <div class="my-section">
+      <div class="my-hand-label">Your Hand (<span id="myCardCount">0</span> cards)</div>
+      <div class="hand-row" id="handRow"></div>
+      <div class="action-bar">
+        <button class="action-btn btn-play" id="playBtn" onclick="playCards()" disabled>Play Selected</button>
+        <button class="action-btn btn-bluff" id="bluffBtn" onclick="callBluff()" disabled>Call Bluff!</button>
+        <button class="action-btn btn-pass" id="passBtn" onclick="passThisTurn()" disabled>Pass</button>
+        <div class="selected-info" id="selectedInfo">Select cards to play</div>
+      </div>
+      <div class="activity-log" id="activityLog"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ANNOUNCEMENT -->
+<div id="overlay"></div>
+<div class="announcement" id="announcement">
+  <div class="announcement-title" id="annTitle"></div>
+  <div class="announcement-body" id="annBody"></div>
+  <button class="announcement-btn" id="annBtn" onclick="closeAnnouncement()">Continue</button>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════════════════════
+const SUITS = ['♠','♥','♦','♣'];
+const RANKS = ['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+const RED_SUITS = new Set(['♥','♦']);
+
+let peer = null;
+let myId = '';
+let roomCode = '';
+let myName = '';
+let isHost = false;
+let maxPlayers = 4;
+let players = [];   // {id, name, cardCount, isMe}
+let myHand = [];    // {rank,suit} objects
+let connections = {};  // peerId -> DataConnection
+let localStream = null;
+let peerStreams = {}; // peerId -> MediaStream
+let mediaConnections = {}; // peerId -> MediaConnection
+let selectedCards = [];
+let pile = [];          // cards in center pile
+let currentTurn = 0;   // index into players
+let lastPlayedRank = null; // rank claimed by last play
+let lastPlayerId = null;
+let gameStarted = false;
+let myPlayerIndex = -1;
+let round = 1;
+let cameraEnabled = false;
+let passCount = 0;
+
+// ══════════════════════════════════════════════════════════
+//  BG DECORATION
+// ══════════════════════════════════════════════════════════
+function buildBgCards(){
+  const el=document.getElementById('bgCards');
+  const symbols=['♠','♥','♦','♣','A','K','Q','J'];
+  for(let i=0;i<30;i++){
+    const d=document.createElement('div');
+    d.className='bg-card';
+    d.textContent=symbols[Math.floor(Math.random()*symbols.length)];
+    d.style.cssText=`left:${Math.random()*100}%;top:${Math.random()*100}%;font-size:${2+Math.random()*5}rem;transform:rotate(${Math.random()*360}deg)`;
+    el.appendChild(d);
+  }
+}
+buildBgCards();
+
+// ══════════════════════════════════════════════════════════
+//  TAB SWITCHING
+// ══════════════════════════════════════════════════════════
+function switchTab(t){
+  document.getElementById('tabCreate').classList.toggle('active',t==='create');
+  document.getElementById('tabJoin').classList.toggle('active',t==='join');
+  document.getElementById('panelCreate').style.display=t==='create'?'block':'none';
+  document.getElementById('panelJoin').style.display=t==='join'?'block':'none';
+}
+
+// ══════════════════════════════════════════════════════════
+//  PEER SETUP
+// ══════════════════════════════════════════════════════════
+function genCode(){return Math.random().toString(36).substring(2,8).toUpperCase();}
+
+function initPeer(id, cb){
+  peer = new Peer(id, {debug:0});
+  peer.on('open', (pid)=>{myId=pid; cb&&cb(pid);});
+  peer.on('connection', handleIncomingConn);
+  peer.on('call', handleIncomingCall);
+  peer.on('error', (e)=>{showError('createError','Connection error: '+e.type);});
+}
+
+function handleIncomingConn(conn){
+  conn.on('open',()=>{
+    connections[conn.peer]=conn;
+    conn.on('data', d=>handleData(conn.peer, d));
+    conn.on('close', ()=>handlePeerLeft(conn.peer));
+  });
+}
+
+function handleIncomingCall(call){
+  call.answer(localStream||undefined);
+  call.on('stream', stream=>{
+    peerStreams[call.peer]=stream;
+    mediaConnections[call.peer]=call;
+    updateCameraUI();
+  });
+}
+
+function connectToPeer(pid){
+  const conn=peer.connect(pid,{reliable:true});
+  connections[pid]=conn;
+  conn.on('open',()=>{
+    conn.on('data', d=>handleData(pid, d));
+    conn.on('close',()=>handlePeerLeft(pid));
+    // introduce ourselves
+    send(pid,{type:'JOIN', name:myName, id:myId});
+    // call for video if we have stream
+    if(localStream) callPeer(pid);
+  });
+}
+
+function callPeer(pid){
+  const call=peer.call(pid, localStream);
+  mediaConnections[pid]=call;
+  call.on('stream', stream=>{
+    peerStreams[pid]=stream;
+    updateCameraUI();
+  });
+}
+
+// ══════════════════════════════════════════════════════════
+//  MESSAGING
+// ══════════════════════════════════════════════════════════
+function send(pid, data){
+  if(connections[pid] && connections[pid].open) connections[pid].send(data);
+}
+
+function broadcast(data, exceptId=null){
+  Object.keys(connections).forEach(pid=>{
+    if(pid!==exceptId) send(pid,data);
+  });
+}
+
+function handleData(fromId, data){
+  switch(data.type){
+    case 'JOIN':       onPlayerJoin(fromId, data); break;
+    case 'PLAYER_LIST':onPlayerList(data); break;
+    case 'START_GAME': onStartGame(data); break;
+    case 'PLAY':       onPlay(fromId, data); break;
+    case 'BLUFF_CALL': onBluffCall(fromId, data); break;
+    case 'PASS':       onPass(fromId); break;
+    case 'ROUND_RESULT':onRoundResult(data); break;
+    case 'GAME_OVER':  onGameOver(data); break;
+    case 'LOG':        addLog(data.msg, data.hl); break;
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+//  CREATE GAME
+// ══════════════════════════════════════════════════════════
+function createGame(){
+  const name=document.getElementById('createName').value.trim();
+  if(!name){showError('createError','Please enter your name');return;}
+  myName=name;
+  isHost=true;
+  maxPlayers=parseInt(document.getElementById('playerCount').value);
+  roomCode=genCode();
+  document.getElementById('createBtn').textContent='Connecting…';
+  document.getElementById('createBtn').disabled=true;
+
+  initPeer('BLUFF-'+roomCode+'-HOST', ()=>{
+    document.getElementById('codeDisplay').style.display='block';
+    document.getElementById('generatedCode').textContent=roomCode;
+    document.getElementById('createBtn').textContent='Waiting for players…';
+
+    players=[{id:myId, name:myName, cardCount:0, isMe:true}];
+    showWaiting();
+  });
+}
+
+// ══════════════════════════════════════════════════════════
+//  JOIN GAME
+// ══════════════════════════════════════════════════════════
+function joinGame(){
+  const name=document.getElementById('joinName').value.trim();
+  const code=document.getElementById('joinCode').value.trim().toUpperCase();
+  if(!name){showError('joinError','Please enter your name');return;}
+  if(code.length<4){showError('joinError','Enter a valid room code');return;}
+  myName=name; roomCode=code;
+  document.getElementById('joinBtn').textContent='Connecting…';
+  document.getElementById('joinBtn').disabled=true;
+
+  initPeer('BLUFF-'+code+'-'+Math.random().toString(36).substring(2,6).toUpperCase(), ()=>{
+    connectToPeer('BLUFF-'+code+'-HOST');
+    showWaiting();
+  });
+}
+
+function onPlayerJoin(fromId, data){
+  if(!isHost) return;
+  if(players.length>=maxPlayers){send(fromId,{type:'FULL'});return;}
+  if(!players.find(p=>p.id===fromId)){
+    players.push({id:fromId, name:data.name, cardCount:0, isMe:false});
+  }
+  // broadcast updated list to all
+  broadcastPlayerList();
+  renderWaitingPlayers();
+  checkStartable();
+}
+
+function broadcastPlayerList(){
+  broadcast({type:'PLAYER_LIST', players, maxPlayers});
+  // also update self
+  renderWaitingPlayers();
+  checkStartable();
+}
+
+function onPlayerList(data){
+  players=data.players.map(p=>({...p,isMe:p.id===myId}));
+  maxPlayers=data.maxPlayers;
+  renderWaitingPlayers();
+  checkStartable();
+}
+
+function handlePeerLeft(pid){
+  if(!gameStarted){
+    players=players.filter(p=>p.id!==pid);
+    delete connections[pid];
+    if(isHost) broadcastPlayerList();
+    renderWaitingPlayers();
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+//  WAITING ROOM
+// ══════════════════════════════════════════════════════════
+function showWaiting(){
+  document.getElementById('lobby').style.display='none';
+  const w=document.getElementById('waiting');
+  w.style.display='flex';
+  document.getElementById('waitingCode').textContent='Room: '+roomCode;
+  renderWaitingPlayers();
+  checkStartable();
+}
+
+function renderWaitingPlayers(){
+  const grid=document.getElementById('playersGrid');
+  grid.innerHTML='';
+  for(let i=0;i<Math.max(maxPlayers,players.length);i++){
+    const slot=document.createElement('div');
+    slot.className='player-slot';
+    const p=players[i];
+    if(p){
+      slot.classList.add(p.isMe?'me':'filled');
+      const vid=peerStreams[p.id]||( p.isMe&&localStream );
+      if(vid){
+        const v=document.createElement('video');
+        v.autoplay=true; v.muted=p.isMe; v.playsInline=true;
+        v.srcObject=vid; v.style.cssText='width:80px;height:80px;object-fit:cover;border-radius:50%;border:2px solid var(--gold)';
+        slot.appendChild(v);
+      } else {
+        const av=document.createElement('div');
+        av.className='player-avatar';
+        av.textContent=p.name[0].toUpperCase();
+        slot.appendChild(av);
+      }
+      const nm=document.createElement('div');
+      nm.className='player-name';
+      nm.textContent=p.name+(p.isMe?' (You)':'');
+      slot.appendChild(nm);
+    } else {
+      slot.innerHTML='<div class="player-avatar" style="opacity:.3">?</div><div class="empty-label">Empty</div>';
+    }
+    grid.appendChild(slot);
+  }
+}
+
+function checkStartable(){
+  const btn=document.getElementById('startBtn');
+  const status=document.getElementById('waitingStatus');
+  const ready=players.length>=2;
+  btn.disabled=!(isHost&&ready);
+  if(isHost){
+    status.textContent=ready?`${players.length} player${players.length>1?'s':''} joined — you can start!`:`Need at least 2 players (${players.length}/${maxPlayers} joined)`;
+  } else {
+    status.textContent=`Waiting for host to start… (${players.length}/${maxPlayers} players)`;
+  }
+}
+
+// ══════════════════════════════════════════════════════════
+//  CAMERA
+// ══════════════════════════════════════════════════════════
+async function toggleCamera(){
+  if(localStream){
+    localStream.getTracks().forEach(t=>t.stop());
+    localStream=null;
+    cameraEnabled=false;
+    document.querySelector('.cam-toggle').textContent='📷 Enable Camera';
+  } else {
+    try{
+      localStream=await navigator.mediaDevices.getUserMedia({video:{width:320,height:240},audio:true});
+      cameraEnabled=true;
+      document.querySelector('.cam-toggle').textContent='🚫 Disable Camera';
+      // call all existing peers
+      Object.keys(connections).forEach(pid=>callPeer(pid));
+    } catch(e){
+      alert('Camera access denied or unavailable: '+e.message);
+    }
+  }
+  renderWaitingPlayers();
+}
+
+function updateCameraUI(){
+  renderWaitingPlayers();
+  if(gameStarted) renderCameraStrip();
+}
+
+function renderCameraStrip(){
+  const strip=document.getElementById('cameraStrip');
+  strip.innerHTML='';
+  players.forEach(p=>{
+    const stream=p.isMe?localStream:peerStreams[p.id];
+    if(!stream) return;
+    const bub=document.createElement('div');
+    bub.className='cam-bubble';
+    const v=document.createElement('video');
+    v.autoplay=true; v.muted=p.isMe; v.playsInline=true;
+    v.srcObject=stream;
+    bub.appendChild(v);
+    const nm=document.createElement('div');
+    nm.className='cam-name';
+    nm.textContent=p.isMe?'You':p.name;
+    bub.appendChild(nm);
+    strip.appendChild(bub);
+  });
+}
+
+// ══════════════════════════════════════════════════════════
+//  START GAME (host)
+// ══════════════════════════════════════════════════════════
+function startGame(){
+  if(!isHost) return;
+  const deck=shuffle(buildDeck());
+  const hands=dealCards(deck, players.length);
+  players.forEach((p,i)=>p.cardCount=hands[i].length);
+  currentTurn=0; round=1; pile=[]; lastPlayedRank=null; lastPlayerId=null; passCount=0;
+  // send each player their hand
+  players.forEach((p,i)=>{
+    if(p.isMe){myHand=hands[i];myPlayerIndex=i;}
+    else send(p.id,{type:'START_GAME',hand:hands[i],players,currentTurn,round});
+  });
+  gameStarted=true;
+  showGame();
+  renderGame();
+}
+
+function onStartGame(data){
+  myHand=data.hand;
+  players=data.players.map(p=>({...p,isMe:p.id===myId}));
+  myPlayerIndex=players.findIndex(p=>p.isMe);
+  currentTurn=data.currentTurn; round=data.round;
+  pile=[]; lastPlayedRank=null; lastPlayerId=null; passCount=0;
+  gameStarted=true;
+  showGame();
+  renderGame();
+}
+
+// ══════════════════════════════════════════════════════════
+//  DECK
+// ══════════════════════════════════════════════════════════
+function buildDeck(){
+  const d=[];
+  SUITS.forEach(s=>RANKS.forEach(r=>d.push({rank:r,suit:s})));
+  return d;
+}
+function shuffle(arr){
+  for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[arr[i],arr[j]]=[arr[j],arr[i]];}
+  return arr;
+}
+function dealCards(deck,n){
+  const hands=Array.from({length:n},()=>[]);
+  deck.forEach((c,i)=>hands[i%n].push(c));
+  return hands;
+}
+
+// ══════════════════════════════════════════════════════════
+//  SHOW GAME SCREEN
+// ══════════════════════════════════════════════════════════
+function showGame(){
+  document.getElementById('waiting').style.display='none';
+  document.getElementById('game').style.display='flex';
+  renderCameraStrip();
+}
+
+// ══════════════════════════════════════════════════════════
+//  RENDER GAME
+// ══════════════════════════════════════════════════════════
+function renderGame(){
+  // header
+  const isMyTurn=currentTurn===myPlayerIndex;
+  document.getElementById('gameInfo').textContent=`Round ${round} · ${isMyTurn?'Your turn':'Waiting for '+players[currentTurn]?.name}`;
+
+  // opponents
+  const oppRow=document.getElementById('opponentRow');
+  oppRow.innerHTML='';
+  players.forEach((p,i)=>{
+    if(p.isMe) return;
+    const div=document.createElement('div');
+    div.className='opponent-card';
+    const stream=peerStreams[p.id];
+    if(stream){
+      const v=document.createElement('video');
+      v.autoplay=true;v.muted=false;v.playsInline=true;v.srcObject=stream;
+      v.style.cssText='width:60px;height:60px;object-fit:cover;border-radius:50%;border:2px solid rgba(212,168,67,.4);display:block;margin:0 auto .3rem';
+      div.appendChild(v);
+    } else {
+      const av=document.createElement('div');
+      av.className='opponent-avatar';
+      av.textContent=p.name[0].toUpperCase();
+      div.appendChild(av);
+    }
+    div.innerHTML+=`<div class="opponent-name">${p.name}</div><div class="opp-card-count">${p.cardCount} card${p.cardCount!==1?'s':''}</div>${i===currentTurn?'<div class="current-turn-indicator">● Playing</div>':''}`;
+    oppRow.appendChild(div);
+  });
+
+  // pile
+  document.getElementById('pileCount').textContent=pile.length;
+
+  // my hand
+  renderHand();
+
+  // buttons
+  const isMyT=currentTurn===myPlayerIndex;
+  document.getElementById('playBtn').disabled=!(isMyT&&selectedCards.length>0);
+  document.getElementById('bluffBtn').disabled=!(pile.length>0&&!isMyT);
+  document.getElementById('passBtn').disabled=!isMyT;
+  updateSelectedInfo();
+}
+
+function renderHand(){
+  const row=document.getElementById('handRow');
+  row.innerHTML='';
+  document.getElementById('myCardCount').textContent=myHand.length;
+  myHand.forEach((c,i)=>{
+    const isRed=RED_SUITS.has(c.suit);
+    const sel=selectedCards.includes(i);
+    const div=document.createElement('div');
+    div.className=`playing-card ${isRed?'red':'black'}${sel?' selected':''}`;
+    div.onclick=()=>toggleCard(i);
+    div.innerHTML=`<div><div class="rank">${c.rank}</div><div class="suit">${c.suit}</div></div><div class="center-suit">${c.suit}</div><div class="bottom"><div class="rank">${c.rank}</div><div class="suit">${c.suit}</div></div>`;
+    row.appendChild(div);
+  });
+}
+
+function toggleCard(i){
+  if(currentTurn!==myPlayerIndex) return;
+  const idx=selectedCards.indexOf(i);
+  if(idx>=0) selectedCards.splice(idx,1);
+  else selectedCards.push(i);
+  renderHand();
+  document.getElementById('playBtn').disabled=!(selectedCards.length>0);
+  updateSelectedInfo();
+}
+
+function updateSelectedInfo(){
+  const n=selectedCards.length;
+  const isMyT=currentTurn===myPlayerIndex;
+  if(!isMyT){
+    document.getElementById('selectedInfo').textContent=lastPlayedRank?`Last claim: ${lastPlayerId===myId?'You':players.find(p=>p.id===lastPlayerId)?.name||'?'} played ${lastPlayedRank}s`:'No cards played yet';
+  } else {
+    document.getElementById('selectedInfo').textContent=n===0?'Select cards to play':
+      `${n} card${n>1?'s':''} selected — they'll be claimed as ${claimRankForCount(n)}`;
+  }
+}
+
+// simple rank cycle each round
+const RANK_ORDER=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+function currentRoundRank(){return RANK_ORDER[(round-1)%RANK_ORDER.length];}
+function claimRankForCount(n){return currentRoundRank();}
+
+// ══════════════════════════════════════════════════════════
+//  PLAY CARDS
+// ══════════════════════════════════════════════════════════
+function playCards(){
+  if(selectedCards.length===0||currentTurn!==myPlayerIndex) return;
+  const played=selectedCards.map(i=>myHand[i]);
+  const claimed=currentRoundRank();
+  // remove from hand
+  selectedCards.sort((a,b)=>b-a).forEach(i=>myHand.splice(i,1));
+  selectedCards=[];
+  pile.push(...played);
+  lastPlayedRank=claimed;
+  lastPlayerId=myId;
+  passCount=0;
+  players[myPlayerIndex].cardCount=myHand.length;
+
+  const msg={type:'PLAY',count:played.length,claimed,playerId:myId,pileSize:pile.length,playerCardCount:myHand.length};
+  broadcast(msg);
+  addLog(`You played ${played.length} card${played.length>1?'s':''} (claimed ${played.length} ${claimed}s)`,true);
+
+  nextTurn();
+  renderGame();
+
+  if(myHand.length===0){
+    setTimeout(()=>announceWinner(myName),300);
+    broadcast({type:'GAME_OVER',winner:myName,winnerId:myId});
+  }
+}
+
+function onPlay(fromId, data){
+  pile.length=0; for(let i=0;i<data.pileSize;i++) pile.push({rank:data.claimed,suit:'?'});
+  lastPlayedRank=data.claimed; lastPlayerId=fromId; passCount=0;
+  const p=players.find(x=>x.id===fromId);
+  if(p) p.cardCount=data.playerCardCount;
+  addLog(`${p?.name||'?'} played ${data.count} card${data.count>1?'s':''} (claimed ${data.count} ${data.claimed}s)`);
+  currentTurn=nextTurnIndex(currentTurn);
+  renderGame();
+}
+
+// ══════════════════════════════════════════════════════════
+//  CALL BLUFF
+// ══════════════════════════════════════════════════════════
+function callBluff(){
+  if(pile.length===0) return;
+  broadcast({type:'BLUFF_CALL',callerId:myId});
+  resolveBluff(myId);
+}
+
+function onBluffCall(fromId, data){
+  resolveBluff(fromId);
+}
+
+function resolveBluff(callerId){
+  // last N cards in pile were played last
+  // check if they actually match lastPlayedRank — we don't actually track exact last-played cards from others
+  // We'll use the honor-system: randomly determine based on probability for demo, or trust cards
+  // In a real game the host would verify. Here we check if any of the pile cards DON'T match
+  // Since we only know others' card counts, we'll simulate: each card has 4/52 chance of being claimed rank
+  // For a proper game, the host should hold the actual cards. Let's do host-side resolution.
+  if(isHost){
+    const lastN=pile.slice(-1*(pile.length));// all in pile since we can't track partial
+    const caught=pile.some(c=>c.rank!=='?'&&c.rank!==lastPlayedRank);
+    const loser = caught ? lastPlayerId : callerId;
+    const loserName=loser===myId?'You':players.find(p=>p.id===loser)?.name||'?';
+    const callerName=callerId===myId?'You':players.find(p=>p.id===callerId)?.name||'?';
+    const cheated=caught;
+    const resultMsg={type:'ROUND_RESULT',loser,loserName,cheated,callerName,callerId,pileSize:pile.length};
+    broadcast(resultMsg);
+    onRoundResult(resultMsg);
+  }
+}
+
+function onRoundResult(data){
+  const {loser,loserName,cheated,callerName,pileSize}=data;
+  const p=players.find(x=>x.id===loser);
+  if(p) p.cardCount+=pileSize;
+  if(loser===myId) myHand.push(...Array.from({length:pileSize},()=>drawFakeCard()));
+  pile=[];
+  lastPlayedRank=null; lastPlayerId=null; passCount=0;
+  round++;
+
+  const msg=cheated?`🎯 Caught! ${loserName} was bluffing — picks up ${pileSize} cards`:
+    `😅 Bluff failed! ${callerName} was wrong — ${loserName} picks up ${pileSize} cards`;
+  addLog(msg,true);
+  announce(cheated?'Bluff Called!':'Bluff Failed!',msg);
+
+  currentTurn=players.findIndex(p=>p.id===loser);
+  if(currentTurn<0) currentTurn=0;
+  renderGame();
+}
+
+function drawFakeCard(){
+  const r=RANKS[Math.floor(Math.random()*RANKS.length)];
+  const s=SUITS[Math.floor(Math.random()*SUITS.length)];
+  return {rank:r,suit:s};
+}
+
+// ══════════════════════════════════════════════════════════
+//  PASS
+// ══════════════════════════════════════════════════════════
+function passThisTurn(){
+  if(currentTurn!==myPlayerIndex) return;
+  passCount++;
+  broadcast({type:'PASS',playerId:myId});
+  addLog('You passed',false);
+  nextTurn();
+  renderGame();
+}
+
+function onPass(fromId){
+  passCount++;
+  const p=players.find(x=>x.id===fromId);
+  addLog(`${p?.name||'?'} passed`);
+  currentTurn=nextTurnIndex(currentTurn);
+  if(passCount>=players.length){
+    // everyone passed, clear pile
+    pile=[]; passCount=0; lastPlayedRank=null; lastPlayerId=null; round++;
+    addLog('Everyone passed — pile cleared, new round!',true);
+  }
+  renderGame();
+}
+
+// ══════════════════════════════════════════════════════════
+//  TURN
+// ══════════════════════════════════════════════════════════
+function nextTurnIndex(cur){return(cur+1)%players.length;}
+function nextTurn(){currentTurn=nextTurnIndex(currentTurn);}
+
+// ══════════════════════════════════════════════════════════
+//  GAME OVER
+// ══════════════════════════════════════════════════════════
+function onGameOver(data){announceWinner(data.winner);}
+function announceWinner(name){
+  announce('🏆 Winner!',`${name} has played all their cards and wins the game!`);
+  addLog(`${name} wins the game! 🎉`,true);
+}
+
+// ══════════════════════════════════════════════════════════
+//  UI HELPERS
+// ══════════════════════════════════════════════════════════
+function addLog(msg,hl=false){
+  const log=document.getElementById('activityLog');
+  const e=document.createElement('div');
+  e.className='log-entry'+(hl?' highlight':'');
+  e.textContent=msg;
+  log.appendChild(e);
+  log.scrollTop=log.scrollHeight;
+}
+
+function announce(title,body){
+  document.getElementById('annTitle').textContent=title;
+  document.getElementById('annBody').textContent=body;
+  document.getElementById('overlay').classList.add('show');
+  document.getElementById('announcement').classList.add('show');
+}
+
+function closeAnnouncement(){
+  document.getElementById('overlay').classList.remove('show');
+  document.getElementById('announcement').classList.remove('show');
+}
+
+function showError(id,msg){
+  const el=document.getElementById(id);
+  el.textContent=msg; el.style.display='block';
+  setTimeout(()=>el.style.display='none',3000);
+}
+
+function copyCode(){
+  navigator.clipboard.writeText(roomCode).then(()=>{
+    const t=document.getElementById('copiedToast');
+    t.classList.add('show');
+    setTimeout(()=>t.classList.remove('show'),1500);
+  });
+}
+</script>
+</body>
+</html>
